@@ -207,7 +207,8 @@ GET /api/v1/monitors/{site_id}/stats
   "period_hours": 24,
   "total_checks": 1440,
   "uptime_percentage": 99.86,
-  "avg_response_time_ms": 142.37
+  "avg_response_time_ms": 142.37,
+  "p95_latency_ms": 210.5
 }
 ```
 

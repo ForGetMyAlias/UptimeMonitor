@@ -41,14 +41,19 @@ class MonitorService:
         await self._get_or_404(site_id)
         since = datetime.now(timezone.utc) - timedelta(hours=hours)
 
-        # Выборка всех проверок за период
+        latency = CheckResult.response_time_ms
+        samples = select(
+            CheckResult.is_successful,
+            latency,
+            func.cume_dist().over(
+                partition_by=latency.is_(None), order_by=latency
+            ).label("fraction"),
+        ).where(CheckResult.site_id == site_id, CheckResult.checked_at >= since).subquery()
         stmt = select(
-            func.count(CheckResult.id).label("total"),
-            func.count().filter(CheckResult.is_successful == True).label("successful"),
-            func.avg(CheckResult.response_time_ms).label("avg_latency"),
-        ).where(
-            CheckResult.site_id == site_id,
-            CheckResult.checked_at >= since,
+            func.count().label("total"),
+            func.count().filter(samples.c.is_successful).label("successful"),
+            func.avg(samples.c.response_time_ms).label("avg_latency"),
+            func.min(samples.c.response_time_ms).filter(samples.c.fraction >= 0.95).label("p95"),
         )
 
         res = (await self.session.execute(stmt)).one()
@@ -65,4 +70,5 @@ class MonitorService:
             "total_checks": total,
             "uptime_percentage": uptime_percentage,
             "avg_response_time_ms": avg_latency,
+            "p95_latency_ms": round(res.p95, 2) if res.p95 is not None else None,
         }

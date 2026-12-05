@@ -76,3 +76,29 @@ def test_bad_input_rejected():
     with TestClient(app) as client:
         assert client.post("/api/v1/monitors", json={"name": "x", "url": "not-a-url"}).status_code == 400
         assert client.post("/api/v1/monitors", json={"name": "x", "url": "https://a.io", "interval_seconds": 1}).status_code == 400
+
+
+def test_p95_latency():
+    from uuid import UUID
+    from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+    from src.config import settings
+    from src.domains.checks.models import CheckResult
+
+    async def seed(site_id):
+        engine = create_async_engine(settings.DATABASE_URL)
+        try:
+            async with AsyncSession(engine) as session:
+                session.add_all(CheckResult(site_id=site_id, response_time_ms=value)
+                                for value in [10] * 18 + [200, 1000, None])
+                await session.commit()
+        finally:
+            await engine.dispose()
+
+    with TestClient(app) as client:
+        site = client.post("/api/v1/monitors", json={"name": "p95", "url": "https://example.com"}).json()
+        path = f"/api/v1/monitors/{site['id']}/stats"
+        assert client.get(path).json()["p95_latency_ms"] is None
+        asyncio.run(seed(UUID(site["id"])))
+        stats = client.get(path).json()
+        assert stats["total_checks"] == 21
+        assert stats["p95_latency_ms"] == 200
